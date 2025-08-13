@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Bảng Công & Lương Tự Động</title>
+<style>
+    body { font-family: Arial, sans-serif; margin: 20px; background: #f8f9fa; }
+    h2 { text-align: center; color: #333; }
+    table { width: 100%; border-collapse: collapse; margin-bottom: 20px; background: white; }
+    table, th, td { border: 1px solid #ccc; }
+    th, td { padding: 6px; text-align: center; font-size: 14px; }
+    th { background: #007bff; color: white; }
+    input[type="time"], input[type="number"], select { width: 100%; padding: 4px; font-size: 14px; }
+    button { background: #28a745; color: white; padding: 8px 12px; border: none; cursor: pointer; border-radius: 4px; font-size: 15px; margin-top: 5px; }
+    button:hover { background: #218838; }
+    .result { background: white; padding: 10px; border: 1px solid #ccc; }
+    .controls { margin-bottom: 10px; display: grid; gap: 6px; }
+    .controls label { display: flex; justify-content: space-between; align-items: center; }
+</style>
+</head>
+<body>
+<h2>📊 Bảng Công & Lương Tự Động</h2>
+
+<div class="controls">
+    <label>Tháng:
+        <select id="month" onchange="generateTable()"></select>
+    </label>
+    <label>Năm:
+        <input type="number" id="year" value="2025" min="2000" max="2100" onchange="generateTable()">
+    </label>
+    <label>Lương cơ bản:
+        <input type="number" id="baseSalary" min="0">
+    </label>
+    <label>Lương CN:
+        <input type="number" id="sundaySalary" min="0">
+    </label>
+</div>
+
+<table id="timesheet">
+    <thead>
+        <tr>
+            <th>Ngày</th>
+            <th>Thứ</th>
+            <th>Giờ kết thúc</th>
+        </tr>
+    </thead>
+    <tbody></tbody>
+</table>
+
+<button onclick="calculate()">Tính Lương</button>
+
+<div class="result" id="result"></div>
+
+<script>
+function daysInMonth(month, year) {
+    return new Date(year, month, 0).getDate();
+}
+
+function generateMonthOptions() {
+    const monthSelect = document.getElementById("month");
+    monthSelect.innerHTML = "";
+    for (let m = 1; m <= 12; m++) {
+        const option = document.createElement("option");
+        option.value = m;
+        option.textContent = m;
+        if (m === new Date().getMonth() + 1) option.selected = true;
+        monthSelect.appendChild(option);
+    }
+}
+
+function generateTable() {
+    const month = parseInt(document.getElementById("month").value);
+    const year = parseInt(document.getElementById("year").value);
+    const days = daysInMonth(month, year);
+    const tbody = document.querySelector("#timesheet tbody");
+    tbody.innerHTML = "";
+
+    const savedData = loadData(month, year);
+    const dayNames = ["CN", "2", "3", "4", "5", "6", "7"];
+
+    for (let d = 1; d <= days; d++) {
+        const date = new Date(year, month - 1, d);
+        const dayOfWeek = date.getDay();
+        const defaultDay = dayNames[dayOfWeek];
+        const rowData = savedData[d] || { dayType: defaultDay, endTime: "" };
+
+        tbody.innerHTML += `
+            <tr>
+                <td>${d}/${month}</td>
+                <td>
+                    <select onchange="saveTable()">
+                        ${dayNames.map(name => `<option value="${name}" ${name === rowData.dayType ? "selected" : ""}>${name}</option>`).join('')}
+                    </select>
+                </td>
+                <td><input type="time" value="${rowData.endTime}" onchange="saveTable()"></td>
+            </tr>
+        `;
+    }
+}
+
+function calculate() {
+    const baseSalary = parseInt(document.getElementById("baseSalary").value) || 0;
+    const workDays = 26;
+    const dayRate = baseSalary / workDays;
+    const sundayRate = parseInt(document.getElementById("sundaySalary").value) || 0;
+
+    let normalDays = 0, sundayDays = 0, overtimeHours = 0;
+
+    const rows = document.querySelectorAll("#timesheet tbody tr");
+    rows.forEach(row => {
+        const dayType = row.cells[1].querySelector("select").value;
+        const endTime = row.querySelector("input").value;
+
+        if (!endTime) return; // bỏ qua ngày không nhập giờ
+
+        let otHours = 0;
+        if (["2","3","4","5","6"].includes(dayType)) {
+            normalDays++;
+            otHours = getOvertimeHours("16:15", endTime);
+        } else if (dayType === "7") {
+            normalDays++;
+            otHours = getOvertimeHours("16:00", endTime);
+        } else if (dayType === "CN") {
+            sundayDays++;
+            otHours = getOvertimeHours("16:00", endTime);
+        }
+
+        overtimeHours += otHours;
+    });
+
+    const otDays = overtimeHours / 7.0;
+    const otDaysWithBonus = otDays * 1.3;
+
+    const totalWithBonus = (normalDays * dayRate) + (sundayDays * sundayRate) + (otDaysWithBonus * dayRate);
+    const totalWithoutBonus = (normalDays * dayRate) + (sundayDays * sundayRate) + (otDays * dayRate);
+
+    document.getElementById("result").innerHTML = `
+        <p>📅 Công thường: <b>${normalDays}</b> ngày × ${dayRate.toLocaleString()}đ</p>
+        <p>🌞 Công CN: <b>${sundayDays}</b> ngày × ${sundayRate.toLocaleString()}đ</p>
+        <p>⏱ Tăng ca: <b>${overtimeHours.toFixed(2)}</b> giờ = ${otDays.toFixed(3)} công</p>
+        <hr>
+        <p><b>Có 30% tăng ca:</b> ${totalWithBonus.toLocaleString()}đ</p>
+        <p><b>Không có 30% tăng ca:</b> ${totalWithoutBonus.toLocaleString()}đ</p>
+    `;
+}
+
+function getOvertimeHours(start, end) {
+    const [sh, sm] = start.split(":").map(Number);
+    const [eh, em] = end.split(":").map(Number);
+    const diff = ((eh * 60 + em) - (sh * 60 + sm)) / 60;
+    return diff > 0 ? diff : 0;
+}
+
+function saveTable() {
+    const month = document.getElementById("month").value;
+    const year = document.getElementById("year").value;
+    const rows = document.querySelectorAll("#timesheet tbody tr");
+    let data = {};
+
+    rows.forEach((row, index) => {
+        const dayType = row.cells[1].querySelector("select").value;
+        const endTime = row.querySelector("input").value;
+        data[index + 1] = { dayType, endTime };
+    });
+
+    localStorage.setItem(`timesheet_${month}_${year}`, JSON.stringify(data));
+}
+
+function loadData(month, year) {
+    const saved = localStorage.getItem(`timesheet_${month}_${year}`);
+    return saved ? JSON.parse(saved) : {};
+}
+
+function loadSalarySettings() {
+    const savedBase = localStorage.getItem("baseSalary");
+    const savedSunday = localStorage.getItem("sundaySalary");
+    document.getElementById("baseSalary").value = savedBase ? savedBase : 4095000;
+    document.getElementById("sundaySalary").value = savedSunday ? savedSunday : 500000;
+}
+
+function saveSalarySettings() {
+    localStorage.setItem("baseSalary", document.getElementById("baseSalary").value);
+    localStorage.setItem("sundaySalary", document.getElementById("sundaySalary").value);
+}
+
+// Sự kiện lưu khi đổi lương
+document.getElementById("baseSalary").addEventListener("input", saveSalarySettings);
+document.getElementById("sundaySalary").addEventListener("input", saveSalarySettings);
+
+// Khởi tạo
+generateMonthOptions();
+loadSalarySettings();
+generateTable();
+</script>
+</body>
+</html>
